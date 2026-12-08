@@ -58,6 +58,11 @@
 .nl-salin{display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding:12px 16px;
   border-top:1px solid var(--line);background:var(--surface-2)}
 .nl-salin .note{margin-left:auto}
+.nl-bantuan{display:flex;gap:11px;align-items:flex-start;padding:14px 16px;
+  border-top:1px solid var(--line);background:var(--brand-wash);color:var(--brand-deep)}
+.nl-bantuan svg{width:19px;height:19px;flex:none;margin-top:1px}
+.nl-bantuan b{font-size:13.5px;display:block}
+.nl-bantuan p{margin:3px 0 0;font-size:12.5px;line-height:1.6;color:var(--fg)}
 `;
 
   function pasangGaya() {
@@ -156,7 +161,7 @@
     semester: "1",
     kelas: null,
     sabtuEkskul: "Berkuda",
-    materiMassal: ""
+    materiKetik: null      // null = ikuti data tersimpan; string = sedang disunting
   };
   const ubah = new Map();   // kunci -> {groupId,muridId,semester,nilai,materi,deskripsi}
 
@@ -170,6 +175,17 @@
   function namaKegiatan(g, kegiatan) {
     return g.program === "sabtu" ? (kegiatan || nState.sabtuEkskul) : g.ekskul;
   }
+  /* Materi kelompok: yang sedang diketik kalau ada, kalau tidak ambil dari baris
+     yang sudah tersimpan — sehingga kotaknya terisi sendiri saat halaman dibuka lagi. */
+  function materiKelompok(gid, anggota, sem) {
+    if (nState.materiKetik !== null) return nState.materiKetik;
+    for (var i = 0; i < anggota.length; i++) {
+      const v = nilaiOf(gid, anggota[i].id, sem);
+      if (v.materi) return v.materi;
+    }
+    return "";
+  }
+
   function daftarSabtu() {
     const e = A().data.ekskulSabtu;
     return (Array.isArray(e) && e.length) ? e : ["Berkuda", "Memanah", "Berenang", "Literasi", "ASBD"];
@@ -254,6 +270,7 @@
       const v = nilaiOf(gid, m.id, sem);
       if (v.nilai && hitung[v.nilai] != null) hitung[v.nilai]++; else hitung.kosong++;
     });
+    const materiGrup = materiKelompok(gid, ang, sem);
 
     return `<section class="card">
       <div class="card-h">
@@ -272,11 +289,12 @@
 
       <div class="nl-massal">
         <div class="field">
-          <label for="nl-mm">Materi yang dikuasai — berlaku untuk satu kelompok</label>
-          <input type="text" id="nl-mm" value="${esc(nState.materiMassal)}"
+          <label for="nl-mm">Materi yang dikuasai &mdash; satu materi untuk seluruh kelompok</label>
+          <input type="text" id="nl-mm" value="${esc(materiGrup)}"
             placeholder="Misal: basic dribbling and shooting technique">
+          <p class="note" style="margin:2px 0 0">Tulis dalam bahasa Inggris. Materi ini dipakai di deskripsi rapor semua murid di kelompok ini.</p>
         </div>
-        <button class="btn" id="nl-mm-ok">Terapkan ke semua</button>
+        <button class="btn" id="nl-mm-ok">Simpan materi</button>
       </div>
 
       <div class="mlist">
@@ -289,6 +307,17 @@
         <button class="btn ghost" id="nl-csv">Unduh CSV</button>
         <span class="note">${ubah.size ? ubah.size + " perubahan belum tersimpan" : "Semua tersimpan"}</span>
       </div>
+
+      <div class="nl-bantuan">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9.2" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M12 11v5.5" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><circle cx="12" cy="7.8" r="1.2" fill="currentColor"/></svg>
+        <div>
+          <b>Ada murid yang tidak ada di daftar?</b>
+          <p>Daftar ini mengikuti data pendaftaran ekskul. Bila ada murid yang pindah ekskul
+          tanpa konfirmasi, atau ada nama yang seharusnya tidak di sini, jangan dipaksakan dinilai —
+          hubungi <b>Pak Lukhi</b>, Koordinator Kemuridan, agar datanya dibetulkan dulu.
+          Nilai yang sudah diisi tetap aman.</p>
+        </div>
+      </div>
     </section>`;
   }
 
@@ -300,8 +329,6 @@
       <div class="nl-abcde">${HURUF.map(h =>
         `<button class="g-${h}" data-nl-nilai="${h}" aria-pressed="${v.nilai === h}" title="Nilai ${h}">${h}</button>`).join("")}</div>
       <div class="nl-isi">
-        <input type="text" data-nl-materi="${m.id}" value="${esc(v.materi)}"
-          placeholder="Materi yang dikuasai (opsional)">
         <div class="nl-desk${d ? "" : " kosong"}">${d ? esc(d) : "Deskripsi muncul otomatis setelah nilai dipilih."}</div>
       </div>
     </div>`;
@@ -471,6 +498,26 @@
                   nilai: baru.nilai, materi: baru.materi, deskripsi: baru.deskripsi });
   }
 
+  /** Materi berlaku satu kelompok: diterapkan ke setiap murid yang sudah punya nilai,
+      dan deskripsinya dirangkai ulang. Murid yang belum dinilai ikut saat nilainya diketuk. */
+  function terapkanMateri() {
+    const api = A();
+    const teks = ((nState.materiKetik === null ? "" : nState.materiKetik) || "").trim();
+    const g = api.kel.get(nState.groupId);
+    const gid = idSimpan(g), sem = nState.semester;
+    const ang = api.anggotaOf(g.id);
+    var kena = 0;
+    ang.forEach(m => {
+      if (!nilaiOf(gid, m.id, sem).nilai) return;   // yang belum dinilai dilewati
+      catat(m.id, { materi: teks });
+      kena++;
+    });
+    nState.materiKetik = teks;
+    api.toast(kena ? "Materi diterapkan ke " + kena + " murid yang sudah dinilai"
+                   : "Materi disimpan — akan dipakai begitu nilai diisi");
+    api.render();
+  }
+
   async function simpan() {
     const api = A();
     if (!ubah.size) { api.toast("Tidak ada perubahan"); return; }
@@ -480,6 +527,7 @@
     try {
       await api.api("POST", "simpanNilai", { oleh: api.pencatat || "", entri: entri });
       ubah.clear();
+      nState.materiKetik = null;
       api.toast(entri.length + " nilai tersimpan");
       api.jadwalSegar(1500);
       api.render();
@@ -497,35 +545,27 @@
     document.querySelectorAll("[data-nl-tampil]").forEach(b => b.onclick = () => {
       nState.tampilan = b.dataset.nlTampil; api.render();
     });
-    on("#nl-prog", "change", e => { nState.program = e.target.value; nState.groupId = null; api.render(); });
-    on("#nl-grp", "change", e => { nState.groupId = e.target.value; api.render(); });
-    on("#nl-keg", "change", e => { nState.sabtuEkskul = e.target.value; api.render(); });
-    on("#nl-sem", "change", e => { nState.semester = e.target.value; api.render(); });
+    on("#nl-prog", "change", e => { nState.program = e.target.value; nState.groupId = null; nState.materiKetik = null; api.render(); });
+    on("#nl-grp", "change", e => { nState.groupId = e.target.value; nState.materiKetik = null; api.render(); });
+    on("#nl-keg", "change", e => { nState.sabtuEkskul = e.target.value; nState.materiKetik = null; api.render(); });
+    on("#nl-sem", "change", e => { nState.semester = e.target.value; nState.materiKetik = null; api.render(); });
     on("#nl-sem2", "change", e => { nState.semester = e.target.value; api.render(); });
     on("#nl-kls", "change", e => { nState.kelas = e.target.value; api.render(); });
 
     document.querySelectorAll("[data-nl-nilai]").forEach(b => b.onclick = () => {
       const mid = b.closest("[data-nl-m]").dataset.nlM;
       const g = api.kel.get(nState.groupId);
-      const skr = nilaiOf(g.id, mid, nState.semester).nilai;
-      catat(mid, { nilai: skr === b.dataset.nlNilai ? "" : b.dataset.nlNilai });
+      const gid = idSimpan(g), sem = nState.semester;
+      const skr = nilaiOf(gid, mid, sem).nilai;
+      const pilih = skr === b.dataset.nlNilai ? "" : b.dataset.nlNilai;
+      const materi = materiKelompok(gid, api.anggotaOf(g.id), sem);
+      catat(mid, pilih ? { nilai: pilih, materi: materi } : { nilai: "", materi: "" });
       api.render();
     });
 
-    document.querySelectorAll("[data-nl-materi]").forEach(inp => {
-      inp.addEventListener("change", () => catat(inp.dataset.nlMateri, { materi: inp.value.trim() }));
-      inp.addEventListener("blur", () => { if (ubah.size) api.render(); });
-    });
-
-    on("#nl-mm", "input", e => { nState.materiMassal = e.target.value; });
-    on("#nl-mm-ok", "click", () => {
-      const teks = (nState.materiMassal || "").trim();
-      if (!teks) { api.toast("Isi dulu materinya"); return; }
-      const g = api.kel.get(nState.groupId);
-      api.anggotaOf(g.id).forEach(m => catat(m.id, { materi: teks }));
-      api.toast("Materi diterapkan ke " + api.anggotaOf(g.id).length + " murid");
-      api.render();
-    });
+    on("#nl-mm", "input", e => { nState.materiKetik = e.target.value; });
+    on("#nl-mm-ok", "click", terapkanMateri);
+    on("#nl-mm", "keydown", e => { if (e.key === "Enter") { e.preventDefault(); terapkanMateri(); } });
 
     on("#nl-simpan", "click", simpan);
     on("#nl-salin-grup", "click", salinGrup);
