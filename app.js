@@ -12,6 +12,7 @@ let seedSesi=new Map(), seedPres=new Map();
 const dbSesi=new Map(), dbPres=new Map();
 let canWrite=null;
 let FOTO=[];
+let NILAI=[];
 
 /* ---------- peran ---------- */
 const PERAN_KEY="ekskul.peran.v2";
@@ -29,7 +30,7 @@ function keluarPeran(){
   try{ localStorage.removeItem(PERAN_KEY); }catch(e){}
   layarMasuk();
 }
-function bolehTab(k){ return PERAN==="admin" ? true : (k==="presensi"||k==="pantauan"); }
+function bolehTab(k){ return PERAN==="admin" ? true : (k==="presensi"||k==="pantauan"||k==="nilai"); }
 
 function pasangData(d){
   DATA=d;
@@ -45,6 +46,7 @@ function pasangData(d){
     seedPres.get(r.sesiId).set(r.muridId,{s:r.status,c:r.catatan||""});
   });
   FOTO = Array.isArray(DATA.foto) ? DATA.foto : [];
+  NILAI = Array.isArray(DATA.nilai) ? DATA.nilai : [];
   dbSesi.clear(); dbPres.clear();
 }
 
@@ -75,6 +77,7 @@ const TABS = [
   ["ringkasan","Ringkasan",'<path d="M3 13h5v8H3zM9.5 3h5v18h-5zM16 9h5v12h-5z"/>'],
   ["presensi","Presensi",'<path d="M4 4h16v16H4z" fill="none" stroke="currentColor" stroke-width="2"/><path d="M8 12l3 3 5-6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>'],
   ["pantauan","Pantauan",'<circle cx="11" cy="11" r="7" fill="none" stroke="currentColor" stroke-width="2"/><path d="M16.5 16.5L21 21" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>'],
+  ["nilai","Nilai",'<path d="M7 3h10a1 1 0 011 1v16l-6-3-6 3V4a1 1 0 011-1z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/><path d="M9.5 9.5h5" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>'],
   ["murid","Murid",'<circle cx="12" cy="8" r="3.6" fill="none" stroke="currentColor" stroke-width="2"/><path d="M5 20c0-3.6 3.1-6 7-6s7 2.4 7 6" fill="none" stroke="currentColor" stroke-width="2"/>']
 ];
 let tab = "ringkasan";
@@ -602,11 +605,14 @@ function render(){
   pendingRender=false;
   renderNav();
   const main=$("#main");
-  main.innerHTML = tab==="ringkasan"?viewRingkasan(): tab==="presensi"?viewPresensi(): tab==="pantauan"?viewPantauan(): viewMurid();
+  main.innerHTML = tab==="ringkasan"?viewRingkasan(): tab==="presensi"?viewPresensi(): tab==="pantauan"?viewPantauan()
+    : tab==="nilai"?(window.EKSKUL_NILAI?window.EKSKUL_NILAI.view():emptyBox("Modul nilai belum termuat","Pastikan berkas nilai.js ikut terunggah di repo."))
+    : viewMurid();
   bind();
 }
 function on(sel,ev,fn){ const el=$(sel); if(el) el.addEventListener(ev,fn); }
 function bind(){
+  if(tab==="nilai" && window.EKSKUL_NILAI){ window.EKSKUL_NILAI.bind(); return; }
   document.querySelectorAll("[data-murid]").forEach(el=>{
     el.addEventListener("click",()=>{ mState.id=el.dataset.murid; tab="murid"; render(); window.scrollTo({top:0}); });
   });
@@ -906,6 +912,14 @@ async function segarkan(){
 }
 setInterval(()=>{ if(!document.hidden && !pendingRender) segarkan(); }, 180000);
 document.addEventListener("visibilitychange",()=>{ if(!document.hidden) jadwalSegar(500); });
+
+/* Jembatan untuk modul tambahan (nilai.js) */
+window.EKSKUL_API = {
+  get data(){return DATA}, get murid(){return MURID}, get kel(){return KEL},
+  get nilai(){return NILAI}, get peran(){return PERAN}, get pencatat(){return pencatat()},
+  esc:esc, api:api, toast:toast, on:on, render:render, emptyBox:emptyBox,
+  anggotaOf:anggotaOf, jadwalSegar:jadwalSegar, BULAN:BULAN
+};
 
 muatPeran();
 mulai();
